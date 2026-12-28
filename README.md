@@ -33,12 +33,6 @@ pnpm run build:sim
 
 ---
 
-<h4 align="right"> 
-<span href=".README.md">English</span> 
-<a href="http://www.pakeplus.com/" 
-style="margin: 0 10px;" >简体中文</a> 
-<a href="https://github.com/Sjj1024/PakePlus/discussions/108">日本语</a>
-</h4>  
 <p align="center">
     <img src="https://github.com/Sjj1024/PakePlus/raw/main/docs/static/imgs/pakeplus.png" width=138/>
 </p>  
@@ -54,7 +48,9 @@ style="margin: 0 10px;" >简体中文</a>
     <a href="https://hellogithub.com/repository/d148f8fac78b45fe9b94c82757c3f86b" target="_blank"><img src="https://api.hellogithub.com/v1/widgets/recommend.svg?rid=d148f8fac78b45fe9b94c82757c3f86b&claim_uid=LXfeQOxRDEmSUGC&theme=small" alt="Featured｜HelloGitHub"></a>
 </p>
 
-<div align="left">PakePlus supports Mac, Windows, Linux, and Android & iOS. There’s no need to install complex dependencies locally— all you need is a Github Token. Plus, PakePlus is only about 10MB in size. For the latest version, please see the <a href="[#popular-packages](https://github.com/Sjj1024/PakePlus/releases)">release page</a>. or visit: <a href="https://pakeplus.pages.dev" target="_blank">PakePlus Web</a>. Check the README for information on <a href="#popular-packages">popular packages</a> and <a href="#development">custom development</a>. Feel free to share your suggestions in the <a href="https://github.com/Sjj1024/PakePlus/discussions">discussion area</a>.</div>
+
+The examples below come from the upstream project. [Upstream releases](https://github.com/Sjj1024/PakePlus/releases) use a separate build and version. For this branch, follow the local setup instructions in this README.
+
 
 https://github.com/user-attachments/assets/b88bf541-0b26-4020-9eec-da79e1734fc9
 
@@ -145,66 +141,18 @@ PakePlus supports installation packages for both ARM and Intel architectures. Mo
     </tr>
 </table>
 
-## Getting Started
+## Build this iOS branch
 
-1. Download the app from the release page：https://github.com/Sjj1024/PakePlus/releases,  
-   double-click to install, and run the app. or visit web: <a href="https://pakeplus.pages.dev" target="_blank">PakePlus Web</a>
+Use macOS, Xcode 16 or newer with an iOS simulator, Node.js 20.9 or newer and pnpm 10.34.10. To check the bundled start page, open `PakePlus.xcodeproj` and run the PakePlus scheme in a simulator. To build from the repository root, run the following commands.
 
-2. Configure a Github Token, create a new project, and set up the configurations. get token guide:  
-   <a href="https://sjj1024.github.io/PakePlus/index_en.html">English</a> <a href="https://pakeplus.com/guide/token.html" style="margin: 0 50px;">简体中文</a><a href="https://sjj1024.github.io/PakePlus/index_ja.html">日本语</a>
+~~~sh
+pnpm install --ignore-scripts --frozen-lockfile
+pnpm test
+pnpm run test:policy
+pnpm run build:sim
+~~~
 
-```
-Explanation of Github Token permissions:
-1. For the beta version, token permissions required:
-All repositories: Fork an original template repository
-Actions: Manage GitHub actions
-Administration: Fork and manage files in the repository
-Contents: Add, delete, modify, and find repository contents
-Issues: Submit issues to PakePlus
-
-1. For the classic version, token permissions required:
-repo: Fork and manage template code
-workflow: Compile and release your software
-```
-
-1. You can preview the app in a new window and click the publish button to package the app.
-2. You can download the app from the release page.
-
-## FAQ
-
-1. Mac users may see an “App is damaged” warning on installation. click cancel and Run the following command, then reopen the app:（This is because the application requires an official signature to avoid the prompt of "The application is damaged" popping up after installation. However, the cost of the official signature is $99 per year... Therefore, it is necessary to manually bypass the signature to use it normally）
-
-```sh
-sudo xattr -r -d com.apple.quarantine /Applications/PakePlus.app
-```
-
-1. When you package the app, Mac users may see an “App is damaged” warning on installation. click cancel and Run the following command, then reopen the app:
-
-```sh
-sudo xattr -r -d com.apple.quarantine /Applications/YourAppName.app
-```
-
-3. If you encounter any issues while using the program, please download the latest version, as versions developed before 2025 were based on Tauri v1.0. In 2025, Tauri was upgraded to v2.0. If the latest version still has issues, please submit an issue with detailed information so that we can update and resolve it more quickly.
-
-4. After you add the GitHub Token, PakePlus will fork a PakePlus repository into your own repository. All your future projects will rely on this repository for creation and compilation, so please do not delete your PakePlus repository.
-
-## Developing PakePlus
-
-If you want to develop PakePlus locally, ensure your environment is prepared beforehand. Make sure Rust `>=1.63` and Node `>=16` (e.g., `16.18.1`) are installed on your computer. For installation guidance, please refer to the [Tauri Documentation](https://tauri.app/v1/guides/getting-started/prerequisites).
-
-If you’re unfamiliar with these, it’s best to try the one-click packaging tool above.
-
-```sh
-# Install dependencies
-pnpm i
-
-# Local development [Right-click to open debug mode.]
-pnpm run dev
-
-# Package the app
-pnpm run build
-
-```
+For a custom build, save your changes, edit `ios` in `scripts/ppconfig.json` and run `pnpm run pp:worker` before the simulator build. The generator updates the bundle identifier, plist, icons and web resources. Put local pages in `scripts/www/`. A simulator build does not require a GitHub token or a device signing identity.
 
 ## Support
 
