@@ -10,14 +10,18 @@
 	<false/>
 	<key>NSAppTransportSecurity</key>
 	<dict>
-		<key>NSAllowsArbitraryLoads</key>
-		<true/>
+		<key>NSAllowsArbitraryLoadsInWebContent</key>
+		<false/>
 	</dict>
 	<key>NSCameraReactionEffectGesturesEnabledDefault</key>
 	<true/>
-	<key>WEBURL</key>
-	<string>https://pakeplus.com</string>
+	<key>PP_START</key>
+	<string>demo</string>
+	<key>SAFEAREA</key>
+	<string>all</string>
 	<key>USERAGENT</key>
 	<string></string>
+	<key>WEBURL</key>
+	<string>https://pakeplus.com</string>
 </dict>
 </plist>

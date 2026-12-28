@@ -3,3 +3,13 @@
 .env
 .theos
 node_modules
+
+# Transient worker files
+/.pake-worker-*/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+*.mobileprovision
+*.p12
+*.ipa
+build/

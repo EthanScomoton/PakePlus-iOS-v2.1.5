@@ -45,10 +45,13 @@ struct TabBarView: View {
                 .padding(.horizontal)
                 .padding(.vertical, 6)
                 
-                // WebView for the selected URL
-                WebView(webUrl: URL(string: urls[selectedTab])!, debug: false)
-                    .edgesIgnoringSafeArea(.top)
-                
+                // Rebuild the web view only when the selected tab changes.
+                if urls.indices.contains(selectedTab),
+                   let config = WebConfiguration(info: ["WEBURL": urls[selectedTab]], resources: Bundle.main.bundleURL) {
+                    WebView(config: config, failed: .constant(false))
+                        .id(selectedTab)
+                }
+
                 // Bottom Tab Bar
                 HStack(spacing: 0) {
                     ForEach(0 ..< urls.count, id: \.self) { index in

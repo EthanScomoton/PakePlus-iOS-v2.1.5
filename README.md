@@ -1,3 +1,38 @@
+# PakePlus iOS v2.1.5
+
+用 Xcode 打开 `PakePlus.xcodeproj`，选择 PakePlus 和 iPhone 或 iPad 模拟器，直接运行会显示离线自检页。它能显示视口尺寸、检查 JavaScript、试写和读回一条临时存储记录。直接运行不会访问配置中的示例网站。
+
+随仓库提供的生成配置选用了本地网页并启用调试。运行生成器会改用 `scripts/www/`，同时按配置更新原项目的应用标识。若需要与其他版本并存，请先改用独立的 `ios.id`。
+
+## 如何生成自己的应用
+
+在 macOS 上使用带 iOS 模拟器的 Xcode 16 或更新版、Node.js 20.9 或更新版和 pnpm 10.34.10。这里使用 Xcode 的同步文件组和系统自带的 `plutil`。工程最低系统为 iOS 15.6。
+
+```sh
+pnpm install --ignore-scripts --frozen-lockfile
+pnpm test
+pnpm run test:policy
+pnpm run pp:worker
+pnpm run build:sim
+```
+
+- 先在 `scripts/ppconfig.json` 中修改 `ios` 段。包名用 `id`，显示名称用 `showName`，版本用 1 至 3 段数字。图标 `icon` 是仓库内的 PNG、JPEG 或 WebP。只生成图标可运行 `pnpm run icon`。上架前还要自行设置开发团队、唯一包名和递增的构建号。
+- 本地网页用 `isHtml: true`，把页面与相对资源放在 `scripts/www/` 下，入口为 `index.html`。脚本把网页拷到 `PakePlus/pp-web/`，Xcode 保留其子目录。编辑源目录后重新运行生成器。若修改过生成目录，须先保留自己的改动，并核对 `pp-web.files.json`，以免覆盖。
+- 在线网页用 `isHtml: false` 和 `webUrl`。优先使用 HTTPS。显式 HTTP 入口会允许 WebKit 读取明文内容，此设置影响整个应用内的网页，勿传敏感数据。浏览器标识可在 `phone.webview.userAgent` 设置。
+- `safeArea` 可取 `all`、`top`、`bottom`、`left`、`right`、`horizontal`、`vertical`、`none`、`fullscreen`。默认避开所有安全区，最后一项还会隐藏状态栏。`debug` 只在调试构建生效。
+- 生成器会改动工程的 Debug 和 Release 设置、Info.plist、图标和生成目录。运行前保存工作区改动。只在一个进程中生成，失败时脚本会尝试回滚。原始自检页、可选脚本与用户源码保留。
+
+## 各部分怎样配合
+
+1. `scripts/ppworker.cjs` 和 `worker-utils.cjs` 核对路径、配置和图标，使用参数传递给系统工具。图标按照 `AppIcon.appiconset/Contents.json` 生成不带透明通道的 PNG。测试在独立临时工程中覆盖重复生成、特殊字符、切换、错误和回滚。
+2. `PakePlusApp.swift` 启动 `ContentView.swift`。`WebConfiguration.swift` 读取 `PP_START`，分别处理自检页、网页包和网络地址。该版本沿用 `WEBURL`。本地起始文件不存在或地址非法时显示配置提示。另有 `TabBarView.swift` 与 `SideBarView.swift` 作为可选导航示例。
+3. `WebView.swift` 使用 WKWebView，限制文件读取目录。主页面的自定义脚本与调试脚本按起始来源筛选。支持系统前后导航手势，载入失败可以重试。`tests/WebConfigurationTests.swift` 用 Debug 与优化两种模式验证入口、文件范围、控制字符、调试开关和安全区。
+4. `.github/workflows/build.yml` 仅手动或推送 `v*` 标签时验证 iOS 构建，无写入或发布步骤。旧 `.github/back/`、`packages/` 是历史资料。`Makefile` 与 `control` 是单独的 Theos 打包路径，涉及移除旧签名，常规模拟器构建不调用它们。本地模拟器结果不代表真机签名或上架验证。
+
+以下原有上游介绍供参考。本仓入口与构建方式以上文为准。
+
+---
+
 <h4 align="right"> 
 <span href=".README.md">English</span> 
 <a href="http://www.pakeplus.com/" 

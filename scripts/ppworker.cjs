@@ -1,233 +1,98 @@
-const { execSync } = require('child_process')
-const fs = require('fs-extra')
-const plist = require('plist')
-const path = require('path')
-const ppconfig = require('./ppconfig.json')
+'use strict'
+const fs = require('node:fs')
+const { spawnSync } = require('node:child_process')
+const sharp = require('sharp')
+const { config, install, local, read, webBundle } = require('./worker-utils.cjs')
 
-const updateAppName = async (appName) => {
-    // workerflow build app showName
-    try {
-        const plistPath = path.join(__dirname, '../PakePlus/Info.plist')
-        execSync(
-            `plutil -replace CFBundleDisplayName -string "${appName}" "${plistPath}"`
-        )
-        // await fs.writeFile(projectPbxprojPath, content)
-        console.log(`✅ Updated app_name to: ${appName}`)
-    } catch (error) {
-        console.error('❌ Error updating app name:', error)
-    }
+const projectFile = 'PakePlus.xcodeproj/project.pbxproj'
+const plist = 'PakePlus/Info.plist'
+const icons = 'PakePlus/Assets.xcassets/AppIcon.appiconset/'
+
+function convert(format, input) {
+    const result = spawnSync('/usr/bin/plutil', ['-convert', format, '-o', '-', '--', '-'], {
+        input, timeout: 15000, maxBuffer: 4 * 1024 * 1024,
+    })
+    if (result.error || result.status !== 0) throw new Error('Cannot convert Info.plist using macOS plutil')
+    return result.stdout
 }
 
-// update ContentView.swift
-const updateContentView = async (safeArea) => {
-    try {
-        // Assuming ContentView.swift
-        const contentViewPath = path.join(
-            __dirname,
-            '../PakePlus/ContentView.swift'
-        )
-        let content = await fs.readFile(contentViewPath, 'utf8')
-        if (safeArea === 'all') {
-            console.log('safeArea is all')
-        } else if (safeArea === 'top') {
-            console.log('safeArea is top')
-            content = content.replace(
-                /edges: \[\]/,
-                `edges: [.leading, .trailing, .bottom]`
-            )
-        } else if (safeArea === 'bottom') {
-            console.log('safeArea is bottom')
-            content = content.replace(
-                /edges: \[\]/,
-                `edges: [.top, .leading, .trailing]`
-            )
-        } else if (safeArea === 'left') {
-            console.log('safeArea is left')
-            content = content.replace(
-                /edges: \[\]/,
-                `edges: [.top, .trailing, .bottom]`
-            )
-        } else if (safeArea === 'right') {
-            console.log('safeArea is right')
-            content = content.replace(
-                /edges: \[\]/,
-                `edges: [.top, .leading, .bottom]`
-            )
-        } else if (safeArea === 'horizontal') {
-            console.log('safeArea is horizontal')
-            content = content.replace(/edges: \[\]/, `edges: [.top, .bottom]`)
-        } else if (safeArea === 'vertical') {
-            console.log('safeArea is vertical')
-            content = content.replace(
-                /edges: \[\]/,
-                `edges: [.leading, .trailing]`
-            )
+function setting(text, key, value) {
+    const pattern = new RegExp('^([ \\t]*' + key + '\\s*=\\s*)[^;\\n]+;', 'gm')
+    let count = 0
+    const next = text.replace(pattern, (_, prefix) => {
+        count++
+        return prefix + value + ';'
+    })
+    if (count !== 2) throw new Error('Expected Debug and Release settings for ' + key)
+    return next
+}
+
+function configure(files, cfg) {
+    if (!/^[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$/.test(cfg.id)) throw new Error('Invalid bundle identifier')
+    if (!/^[0-9]+(?:\.[0-9]+){0,2}$/.test(cfg.version)) throw new Error('Invalid iOS version')
+    if ([cfg.showName, cfg.webUrl, cfg.userAgent].some(value => /\$[({]/.test(value))) {
+        throw new Error('Xcode variable substitution is not supported in app settings')
+    }
+    const project = setting(read(projectFile), 'PRODUCT_BUNDLE_IDENTIFIER', cfg.id)
+    files.set(projectFile, setting(project, 'MARKETING_VERSION', cfg.version))
+
+    const info = JSON.parse(convert('json', fs.readFileSync(local(plist))))
+    const urlKey = Object.hasOwn(info, 'BASE_URL') ? 'BASE_URL' : 'WEBURL'
+    if (!Object.hasOwn(info, urlKey)) throw new Error('Missing app URL key in Info.plist')
+    Object.assign(info, {
+        CFBundleDisplayName: cfg.showName,
+        [urlKey]: cfg.webUrl,
+        PP_START: cfg.isHtml ? 'bundle' : 'network',
+        USERAGENT: cfg.userAgent,
+        DEBUG: cfg.debug,
+        FULLSCREEN: cfg.safeArea === 'fullscreen',
+        SAFEAREA: cfg.safeArea,
+    })
+    const transport = info.NSAppTransportSecurity ?? {}
+    delete transport.NSAllowsArbitraryLoads
+    transport.NSAllowsArbitraryLoadsInWebContent = cfg.webUrl.startsWith('http://')
+    info.NSAppTransportSecurity = transport
+    files.set(plist, convert('xml1', JSON.stringify(info)))
+    webBundle(files, 'PakePlus/pp-web', cfg.isHtml)
+}
+
+async function prepareIcons(files, imagePath) {
+    const input = fs.readFileSync(local(imagePath))
+    if (!['png', 'jpeg', 'webp'].includes((await sharp(input).metadata()).format)) {
+        throw new Error('Expected a PNG, JPEG or WebP icon')
+    }
+    const { images } = JSON.parse(read(icons + 'Contents.json'))
+    if (!Array.isArray(images) || !images.length) throw new Error('Missing AppIcon entries')
+    let marketing = false
+    for (const { filename, scale, size } of images) {
+        const factor = scale ?? (size === '1024x1024' ? '1x' : '')
+        if (!/^[A-Za-z0-9._@-]+\.png$/.test(filename) || !/^[1-3]x$/.test(factor) ||
+            !/^\d+(?:\.\d+)?x\d+(?:\.\d+)?$/.test(size)) throw new Error('Invalid AppIcon entry')
+        const [w, h] = size.split('x').map(Number)
+        const pixels = w * Number(factor[0])
+        if (w !== h || !Number.isInteger(pixels) || pixels < 1 || pixels > 1024 || files.has(icons + filename)) {
+            throw new Error('Invalid or duplicate AppIcon size or filename')
         }
-        await fs.writeFile(contentViewPath, content)
-        console.log(`✅ Updated safeArea to: ${safeArea}`)
-    } catch (error) {
-        console.error('❌ Error updating safeArea:', error)
+        marketing ||= pixels === 1024
+        const result = await sharp(input).rotate().resize(pixels, pixels, {fit:'contain', background:'#ffffff'})
+            .flatten({background:'#ffffff'}).removeAlpha().png().toBuffer()
+        files.set(icons + filename, result)
     }
+    if (!marketing) throw new Error('Missing 1024 px AppIcon')
 }
 
-const updateWebEnv = async (webview) => {
-    // update debug
-    const webViewPath = path.join(__dirname, '../PakePlus/WebView.swift')
-    let content = await fs.readFile(webViewPath, 'utf8')
-    content = content.replace(/let debug = false/, `let debug = ${debug}`)
-
-    // update userAgent
-    const { userAgent } = webview
-    if (userAgent) {
-        content = content.replace(
-            `// webView.customUserAgent = ""`,
-            `webView.customUserAgent = "${userAgent}"`
-        )
-    }
-
-    await fs.writeFile(webViewPath, content)
-    console.log(`✅ Updated debug to: ${debug}`)
+async function main() {
+    const args = process.argv.slice(2)
+    if (args.length > 1 || (args.length && args[0] !== '--icon-only')) throw new Error('Usage: ppworker.cjs [--icon-only]')
+    const files = new Map()
+    const cfg = args.length ? null : config('ios')
+    if (cfg) configure(files, cfg)
+    const settings = cfg ?? JSON.parse(read('scripts/ppconfig.json')).ios
+    await prepareIcons(files, settings.icon ?? 'app-icon.png')
+    console.log('iOS preparation complete (' + install(files, cfg) + ' files changed)')
 }
 
-// set github env
-const setGithubEnv = (name, version, pubBody, isHtml) => {
-    console.log('setGithubEnv......')
-    const envPath = process.env.GITHUB_ENV
-    if (!envPath) {
-        console.error('GITHUB_ENV is not defined')
-        return
-    }
-    try {
-        const entries = {
-            NAME: name,
-            VERSION: version,
-            PUBBODY: pubBody,
-            ISHTML: isHtml,
-        }
-        for (const [key, value] of Object.entries(entries)) {
-            if (value !== undefined) {
-                fs.appendFileSync(envPath, `${key}=${value}\n`)
-            }
-        }
-        console.log('✅ Environment variables written to GITHUB_ENV')
-        console.log(fs.readFileSync(envPath, 'utf-8'))
-    } catch (err) {
-        console.error('❌ Failed to parse config or write to GITHUB_ENV:', err)
-    }
-    console.log('setGithubEnv success')
-}
-
-// update android applicationId
-const updateBundleId = async (newBundleId) => {
-    // Write back only if changes were made
-    const pbxprojPath = path.join(
-        __dirname,
-        '../PakePlus.xcodeproj/project.pbxproj'
-    )
-    try {
-        console.log(`Updating Bundle ID to ${newBundleId}...`)
-        let content = fs.readFileSync(pbxprojPath, 'utf8')
-        content = content.replaceAll(
-            /PRODUCT_BUNDLE_IDENTIFIER = (.*?);/g,
-            `PRODUCT_BUNDLE_IDENTIFIER = ${newBundleId};`
-        )
-        fs.writeFileSync(pbxprojPath, content)
-        console.log(`✅ Updated Bundle ID to: ${newBundleId} success`)
-    } catch (error) {
-        console.error('Error updating Bundle ID:', error)
-    }
-}
-
-// parse Info.plist and update Info.plist
-const updateInfoPlist = async (
-    showName,
-    debug,
-    webUrl,
-    isHtml,
-    safeArea,
-    userAgent
-) => {
-    const infoPlistPath = path.join(__dirname, '../PakePlus/Info.plist')
-    const infoPlist = fs.readFileSync(infoPlistPath, 'utf8')
-    const infoPlistData = plist.parse(infoPlist)
-    // update showName
-    infoPlistData.CFBundleDisplayName = showName
-    // is html
-    if (isHtml) {
-        infoPlistData.WEBURL = 'https://www.pakeplus.com/'
-    } else {
-        infoPlistData.WEBURL = webUrl
-        // remove index.html
-        fs.unlinkSync(path.join(__dirname, '../PakePlus/index.html'))
-    }
-    // update debug
-    if (debug) {
-        infoPlistData.DEBUG = debug
-    } else {
-        // remove vConsole.js
-        fs.unlinkSync(path.join(__dirname, '../PakePlus/vConsole.js'))
-    }
-    // update userAgent
-    if (userAgent) {
-        infoPlistData.USERAGENT = userAgent
-    } else {
-        infoPlistData.USERAGENT = ''
-    }
-    // update fullScreen
-    if (safeArea === 'fullscreen') {
-        infoPlistData.FULLSCREEN = true
-    } else {
-        infoPlistData.FULLSCREEN = false
-    }
-    // log
-    console.log('new infoPlist: ', infoPlistData)
-    fs.writeFileSync(infoPlistPath, plist.build(infoPlistData))
-}
-
-const main = async () => {
-    const { webview } = ppconfig.phone
-    const {
-        name,
-        showName,
-        version,
-        webUrl,
-        id,
-        pubBody,
-        debug,
-        safeArea,
-        isHtml,
-    } = ppconfig.ios
-
-    // Update app name if provided
-    // await updateAppName(showName)
-
-    // Update web URL if provided
-    await updateContentView(safeArea)
-
-    // update debug
-    // await updateWebEnv(webview)
-
-    // update android applicationId
-    await updateBundleId(id)
-
-    // set github env
-    setGithubEnv(name, version, pubBody, isHtml)
-
-    // parse Info.plist and update baseUrl
-    const userAgent = webview.userAgent
-    await updateInfoPlist(showName, debug, webUrl, isHtml, safeArea, userAgent)
-
-    // success
-    console.log('✅ Worker Success')
-}
-
-// run
-;(async () => {
-    try {
-        console.log('🚀 worker start')
-        await main()
-        console.log('🚀 worker end')
-    } catch (error) {
-        console.error('❌ Worker Error:', error)
-    }
-})()
+main().catch(error => {
+    console.error('iOS preparation failed:', error.message)
+    process.exitCode = 1
+})
